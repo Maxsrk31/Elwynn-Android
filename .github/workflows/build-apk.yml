@@ -1,0 +1,38 @@
+
+name: Build Elwynn APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract game project
+        run: |
+          mkdir -p game
+          unzip -o Elwynn_Android_CloudBuild.zip -d game
+          test -f game/project.godot
+          test -f game/export_presets.cfg
+
+      - name: Build Android APK
+        run: |
+          cd game
+          mkdir -p build
+          godot --headless --path . --editor --quit
+          godot --headless --path . --export-debug "Android" build/Elwynn.apk
+          test -s build/Elwynn.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Elwynn-APK
+          path: game/build/Elwynn.apk
