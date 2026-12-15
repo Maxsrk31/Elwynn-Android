@@ -1,0 +1,100 @@
+name: Build Elwynn Android APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      GODOT_SILENCE_ROOT_WARNING: "1"
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
+      - name: Download Godot 4.3 and export templates
+        run: |
+          mkdir -p "$HOME/godot"
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+
+          curl -fL \
+            https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip \
+            -o "$HOME/godot/godot.zip"
+          unzip -q "$HOME/godot/godot.zip" -d "$HOME/godot"
+
+          curl -fL \
+            https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz \
+            -o "$HOME/godot/templates.tpz"
+          mkdir -p "$HOME/godot/templates"
+          unzip -q "$HOME/godot/templates.tpz" -d "$HOME/godot/templates"
+          cp "$HOME/godot/templates/templates/"* \
+            "$HOME/.local/share/godot/export_templates/4.3.stable/"
+
+          chmod +x "$HOME/godot/Godot_v4.3-stable_linux.x86_64"
+          echo "$HOME/godot" >> "$GITHUB_PATH"
+
+      - name: Configure Godot Android paths
+        run: |
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+
+      - name: Verify project and Android tools
+        run: |
+          test -f project.godot
+          test -f export_presets.cfg
+          test -f scenes/main.tscn
+          test -f scripts/world.gd
+          test -f scripts/player.gd
+          test -f scripts/touch_hud.gd
+          test -f scripts/car.gd
+          "$ANDROID_HOME/platform-tools/adb" version
+          "$HOME/godot/Godot_v4.3-stable_linux.x86_64" --version
+
+      - name: Import project
+        run: |
+          "$HOME/godot/Godot_v4.3-stable_linux.x86_64" \
+            --headless --editor --path "$GITHUB_WORKSPACE" --quit
+
+      - name: Headless gameplay smoke test
+        run: |
+          "$HOME/godot/Godot_v4.3-stable_linux.x86_64" \\
+            --headless --path "$GITHUB_WORKSPACE" --quit-after 5
+
+      - name: Export Android APK
+        run: |
+          mkdir -p build
+          "$HOME/godot/Godot_v4.3-stable_linux.x86_64" \
+            --headless --path "$GITHUB_WORKSPACE" \
+            --export-debug "Android" build/Elwynn.apk
+          test -s build/Elwynn.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Elwynn-Android-APK
+          path: build/Elwynn.apk
+          if-no-files-found: error
